@@ -52,54 +52,63 @@ function initSocket(server) {
       });
     });
 
+    socket.on("send_message", async (data) => {
+      const { senderId, receiverId, message, id } = data
+      // const newMessage = await Message.create({
+      //   senderId,
+      //   receiverId,
+      //   message,
+      //   type: "text",
+      //   status: "sent",
+      //
 
-    // ================= SINGLE MESSAGE =================
-    socket.on("send_message", async ({ senderId, receiverId, message }) => {
-  const newMessage = await Message.create({
-    senderId,
-    receiverId,
-    message,
-    type:"text",
-    status: "sent",
-  });
+      var newMessage = await Message.findByPk(id);
 
-  // SINGLE TICK (sender ko)
-  socket.emit("message_sent", newMessage);
+      // 1. sender ko single tick (sent confirm)
+      socket.emit("message_status", {
+        messageId: newMessage.id,
+        status: "sent",
+      });
 
-  const receiverSocket = await redis.get(`user:${receiverId}`);
+      const receiverSocket = await redis.get(`user:${receiverId}`);
 
-  if (receiverSocket) {
-    io.to(receiverSocket).emit("receive_message", newMessage);
+      if (receiverSocket) {
 
-    // DOUBLE TICK
-    newMessage.status = "delivered";
-    await newMessage.save();
+        // 2. receiver ko message
+        io.to(receiverSocket).emit("receive_message", newMessage);
 
-    socket.emit("message_status", {
-      messageId: newMessage._id,
-      status: "delivered",
+        // 3. mark delivered
+        newMessage.status = "delivered";
+        await newMessage.save();
+
+        // 4. sender ko double tick
+        io.to(receiverSocket).emit("message_status", {
+          messageId: newMessage._id,
+          status: "delivered",
+        });
+      }
     });
-  }
-});
 
-   
-    // ================= MESSAGE SEEN =================
-    socket.on("message_seen", async ({ messageId }) => {
-  const message = await Message.findByIdAndUpdate(
-    messageId,
-    { status: "read" },
-    { new: true }
+    socket.on("messages_seen", async ({ senderId, receiverId }) => {
+
+  await Message.updateMany(
+    {
+      senderId,
+      receiverId,
+      status: { $ne: "read" }
+    },
+    { status: "read" }
   );
 
-  const senderSocket = await redis.get(`user:${message.senderId}`);
+  const senderSocket = await redis.get(`user:${senderId}`);
 
   if (senderSocket) {
-    io.to(senderSocket).emit("message_status", {
-      messageId,
-      status: "read",
+    io.to(senderSocket).emit("messages_seen", {
+      receiverId
     });
   }
 });
+
     // ================= TYPING =================
     socket.on("typing", async (data) => {
       console.log("typing");

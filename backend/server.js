@@ -18,7 +18,7 @@ const server = http.createServer(app);
 
 initSocket(server);
 
-const PORT = 4000;
+const PORT = 4000
 
 async function connectdb() {
   try {
@@ -28,7 +28,7 @@ async function connectdb() {
     await sequelize.sync({ alter: false });
     console.log("Tables created");
 
-    server.listen(4000, () => {
+    server.listen(PORT, () => {
       console.log("Server running on", PORT);
     });
 
