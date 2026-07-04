@@ -33,6 +33,43 @@ function Chat() {
     };
   }, [myId]);
 
+  useEffect(() => {
+    // NEW MESSAGE
+    const handleReceiveMessage = (msg) => {
+      setMessages((prev) => [...prev, msg]);
+    };
+
+    // STATUS UPDATE (sent / delivered / read)
+    const handleMessageStatus = ({ messageId, status }) => {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m._id === messageId ? { ...m, status } : m
+        )
+      );
+    };
+
+    // MESSAGES SEEN
+    const handleMessagesSeen = ({ receiverId }) => {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.receiverId === receiverId ? { ...m, status: "read" } : m
+        )
+      );
+    };
+
+    // LISTENERS ATTACH
+    socket.on("receive_message", handleReceiveMessage);
+    socket.on("message_status", handleMessageStatus);
+    socket.on("messages_seen", handleMessagesSeen);
+
+    // CLEANUP (VERY IMPORTANT)
+    return () => {
+      socket.off("receive_message", handleReceiveMessage);
+      socket.off("message_status", handleMessageStatus);
+      socket.off("messages_seen", handleMessagesSeen);
+    };
+  }, []);
+
   // ================= USERS =================
   useEffect(() => {
     const fetchUsers = async () => {
@@ -104,7 +141,7 @@ function Chat() {
         };
 
         const res = await API.post("/groups/message", data);
-        setMessages((prev) => [...prev, res.data.data]);
+
         socket.emit("group_message", res.data.data);
       }
 
@@ -114,46 +151,6 @@ function Chat() {
     }
   };
 
-  // ================= RECEIVE MESSAGE =================
-  useEffect(() => {
-    // ================= RECEIVE PRIVATE MESSAGE =================
-    const handleReceiveMessage = (data) => {
-      setMessages((prev) => [...prev, data]);
-    };
-
-    // ================= GROUP MESSAGE =================
-    const handleGroupMessage = (data) => {
-      if (currentGroup?.id === data.groupId) {
-        setMessages((prev) => [...prev, data]);
-      }
-    };
-
-    // ================= MESSAGE SENT (SELF MESSAGE + SINGLE TICK) =================
-    const handleMessageSent = (data) => {
-      setMessages((prev) => [...prev, data]);
-    };
-
-    // ================= MESSAGE STATUS (DELIVERED / READ) =================
-    const handleMessageStatus = ({ messageId, status }) => {
-      setMessages((prev) =>
-        prev.map((msg) =>
-          msg._id === messageId
-            ? { ...msg, status }
-            : msg
-        )
-      );
-    };
-
-    socket.on("receive_message", handleReceiveMessage);
-    socket.on("group_receive_message", handleGroupMessage);
-    socket.on("message_sent", handleMessageSent);
-    socket.on("message_status", handleMessageStatus);
-
-    return () => {
-      socket.off("message_sent", handleMessageSent);
-      socket.off("message_status", handleMessageStatus);
-    };
-  }, [currentGroup]);
 
   const handleGroupClick = async (group) => {
     setCurrentUser(null);
@@ -162,7 +159,7 @@ function Chat() {
 
     try {
       const res = await API.get(`/groups/${group.id}/messages`);
-      console.log(res.data);
+
 
       setMessages(res.data.data || []);
     } catch (err) {
@@ -182,10 +179,6 @@ function Chat() {
 
   useEffect(() => {
     socket.on("typing", (data) => {
-      console.log("Typing received:", data);
-      console.log("senderId:", Number(data.senderId));
-      console.log("currentUserId:", Number(currentUser?.id));
-
       if (Number(data.senderId) === Number(currentUser?.id)) {
         console.log("Setting typing user");
         setTypingUser(data.senderId);
@@ -203,9 +196,6 @@ function Chat() {
     };
   }, [currentUser]);
 
-  useEffect(() => {
-    console.log("typingUser:", typingUser);
-  }, [typingUser]);
   const handleTyping = (e) => {
     setMessage(e.target.value);
 
@@ -229,7 +219,6 @@ function Chat() {
       });
     }, 10000);
   };
-
 
   return (
     <div className="h-screen flex bg-[#e5ddd5]">
@@ -320,9 +309,8 @@ function Chat() {
                 key={i}
                 className={`flex mb-2 ${isMe ? "justify-end" : "justify-start"}`}
               >
-                {/* MESSAGE BUBBLE */}
                 <div
-                  className={`px-4 py-2 rounded-lg max-w-xs break-words ${isMe
+                  className={`px-4 py-2 rounded-lg max-w-xs break-words relative ${isMe
                       ? "bg-green-500 text-white rounded-br-none"
                       : "bg-white text-black rounded-bl-none shadow"
                     }`}
@@ -330,8 +318,8 @@ function Chat() {
                   {/* MESSAGE TEXT */}
                   <div>{msg.message}</div>
 
-                  {/* TIME + TICK (IMPORTANT PART) */}
-                  <div className="flex items-center justify-end gap-1 text-xs mt-1 opacity-80">
+                  {/* TIME + TICKS */}
+                  <div className="flex justify-end items-center gap-1 mt-1 text-[10px] opacity-80">
                     <span>
                       {new Date(msg.createdAt).toLocaleTimeString([], {
                         hour: "2-digit",
@@ -340,8 +328,7 @@ function Chat() {
                     </span>
 
                     {isMe && (
-                      <span className="ml-1">
-                        {/* yaha tick component aayega */}
+                      <span>
                         {msg.status === "sent" && "✓"}
                         {msg.status === "delivered" && "✓✓"}
                         {msg.status === "read" && (
